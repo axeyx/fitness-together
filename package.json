@@ -1,0 +1,12 @@
+{
+  "name": "fitness-together",
+  "private": true,
+  "scripts": {
+    "reset": "node tools/workflow.mjs reset",
+    "backend": "node tools/workflow.mjs backend",
+    "phone": "node tools/workflow.mjs phone",
+    "chrome": "node tools/workflow.mjs chrome",
+    "fresh": "node tools/workflow.mjs fresh",
+    "stop": "node tools/workflow.mjs stop"
+  }
+}

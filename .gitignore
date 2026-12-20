@@ -1,0 +1,16 @@
+.DS_Store
+.local/
+.env*
+node_modules/
+dist/
+*.log
+*.p8
+*.p12
+*.mobileprovision
+*.xcuserstate
+xcuserdata/
+Signing.local.xcconfig
+
+# Local App Store handoff and private owner review drafts
+/marketing/README.txt
+/marketing/*-DRAFT.md

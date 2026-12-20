@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /var/lib/move-monitor
+out=$(mktemp /var/lib/move-monitor/.queue-XXXXXXXX)
+cd /srv/movetogether/current
+trap 'rm -f "$out"' EXIT
+runuser -u movetogether -- php8.4 artisan reports:list --json >"$out"
+python3 - "$out" <<'PY'
+import json,sys
+with open(sys.argv[1]) as source:
+    rows=json.load(source)
+if not isinstance(rows,list) or any(set(row)!={'id','time','type','reason'} for row in rows):
+    raise ValueError('Invalid queue')
+PY
+chgrp caddy "$out"
+chmod 640 "$out"
+mv "$out" /var/lib/move-monitor/queue.json

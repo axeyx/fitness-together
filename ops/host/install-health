@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+cd /root/axeyx-ops
+base=/root/axeyx-before-isolation
+test ! -e /usr/local/sbin/server-health
+test ! -e /etc/systemd/system/server-health.timer
+test ! -e /etc/systemd/system/server-health.service
+cmp "$base/server-monitor" /usr/local/sbin/server-monitor
+cmp "$base/server-maintenance" /usr/local/sbin/server-maintenance
+cmp "$base/monitoring.caddy" /etc/caddy/sites/monitoring.caddy
+cmp "$base/index.html" /var/www/monitoring.axeyx.com/index.html
+install -m750 server-health /usr/local/sbin/
+install -m644 server-health.{timer,service} /etc/systemd/system/
+systemctl daemon-reload
+systemctl start server-health.service
+systemctl enable --now server-health.timer
+cat /var/lib/move-monitor/health.json
+rollback(){
+    trap - ERR
+    cp -a "$base"/server-{monitor,maintenance} /usr/local/sbin/
+    cp -a "$base/monitoring.caddy" /etc/caddy/sites/
+    cp -a "$base/index.html" /var/www/monitoring.axeyx.com/
+    systemctl reload caddy
+}
+trap rollback ERR
+python3 extend-monitor.py
+runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile >validate.log 2>&1
+server-maintenance --check >preflight.log 2>&1
+systemctl reload caddy
+[[ $(curl -sS --max-time 8 --resolve monitoring.axeyx.com:443:127.0.0.1 https://monitoring.axeyx.com/server-health.json -o /dev/null -w '%{http_code}') == 401 ]]
+bash /root/move-initial/sites-check
+trap - ERR

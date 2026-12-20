@@ -1,0 +1,18 @@
+[Unit]
+Description=Move Together private PHP-FPM
+After=mariadb.service
+Wants=mariadb.service
+
+[Service]
+RuntimeDirectory=movetogether
+ExecStart=/usr/sbin/php-fpm8.4 -F -y /etc/movetogether/fpm.conf
+Restart=on-failure
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/movetogether/storage
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

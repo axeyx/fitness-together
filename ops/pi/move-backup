@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cd /var/backups/movetogether
+exec 9>/run/lock/move-backup.lock
+flock -w 60 9
+tmp=$(mktemp .pending-XXXXXXXX)
+trap 'rm -f "$tmp"' EXIT
+mariadb-dump --single-transaction --quick --skip-lock-tables --hex-blob --skip-add-drop-table movetogether |
+  gzip -c |
+  openssl cms -encrypt -aes-256-gcm -binary -outform DER -out "$tmp" /etc/movetogether/recovery.crt
+test -s "$tmp"
+openssl cms -cmsout -inform DER -in "$tmp" -noout
+mv "$tmp" "db-$(date -u +%Y%m%dT%H%M%SZ).cms"
+find . -maxdepth 1 -type f -name 'db-*.cms' -mmin +10080 -delete

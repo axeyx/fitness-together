@@ -1,0 +1,13 @@
+[Unit]
+Description=Publish current server health to the private dashboard
+After=crowdsec.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/server-health
+TimeoutStartSec=45
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/move-monitor /var/lib/crowdsec/data
+NoNewPrivileges=yes

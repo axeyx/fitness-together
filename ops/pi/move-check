@@ -1,0 +1,10 @@
+#!/bin/bash
+set -euo pipefail
+for unit in movetogether mariadb cron; do systemctl is-active --quiet "$unit"; done
+cd /srv/movetogether/current
+runuser -u movetogether -- php8.4 artisan reports:list --json >/dev/null
+test -n "$(find /var/backups/movetogether -maxdepth 1 -name 'db-*.cms' -size +0 -mmin -1560 -print -quit)"
+test -n "$(find /var/lib/move-monitor -maxdepth 1 -name queue.json -mmin -4 -print -quit)"
+host=movetogether.axeyx.com
+curl -fsS --noproxy '*' --resolve "$host:443:127.0.0.1" --max-time 10 "https://$host/api/v1/health" | grep -Fxq '{"status":"ok"}'
+echo 'Move Together HTTPS, service, database, report refresh and backup freshness passed.'

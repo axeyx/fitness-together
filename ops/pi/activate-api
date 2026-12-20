@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd /root/move-initial
+site=/etc/caddy/sites/movetogether.caddy
+test ! -e "$site"
+rollback() {
+    mv "$site" /root/move-initial/inactive-api.conf
+    systemctl reload caddy
+}
+install -m640 -g caddy movetogether.caddy "$site"
+trap rollback ERR
+runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile >validate-api.log 2>&1
+systemctl reload caddy
+bash sites-check
+trap - ERR

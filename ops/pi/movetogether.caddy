@@ -1,0 +1,43 @@
+movetogether.axeyx.com {
+	import security_headers
+	request_body {
+		max_size 2MB
+	}
+	handle /api/v1/* {
+		root * /srv/movetogether/current/public
+		rewrite * /index.php
+		reverse_proxy unix//run/movetogether/php.sock {
+			transport fastcgi {
+				split .php
+			}
+		}
+	}
+	@site {
+		method GET HEAD
+		path / /privacy /support /terms /site.css /journey.png /move.svg /lucide-license.txt
+	}
+	handle @site {
+		root * /var/www/movetogether.axeyx.com
+		header Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+		header Cache-Control "no-cache"
+		rewrite / /index.html
+		@page path /privacy /support /terms
+		rewrite @page {path}.html
+		file_server
+	}
+	handle {
+		respond 404
+	}
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				resp_headers>Set-Cookie delete
+				request>uri regexp "[?].*$" ""
+				request>headers>Referer delete
+			}
+		}
+	}
+}

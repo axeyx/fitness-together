@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd /root/move-initial
+sha256sum -c baseline.sha256
+cmp monitoring.caddy /etc/caddy/sites/monitoring.caddy
+cmp index.html /var/www/monitoring.axeyx.com/index.html
+rollback() {
+    cp -a monitoring.caddy /etc/caddy/sites/
+    cp -a index.html /var/www/monitoring.axeyx.com/
+    systemctl reload caddy
+}
+trap rollback ERR
+python3 monitor-install.py
+runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile >validate.log 2>&1
+systemctl reload caddy
+bash sites-check
+trap - ERR

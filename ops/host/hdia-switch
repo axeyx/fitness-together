@@ -1,0 +1,83 @@
+#!/bin/bash
+set -euo pipefail
+cd /root/axeyx-before-isolation
+sha256sum -c baseline.sha256
+site=/etc/caddy/sites/hdia.caddy
+pool=/etc/php/8.4/fpm/pool.d/hdia.conf
+web=/var/www/hdia.axeyx.com
+config=$web/wp-config.php
+uploads=$web/wp-content/uploads
+cmp hdia.caddy "$site"
+cmp hdia.conf "$pool"
+test ! -e /etc/hdia
+test ! -e /etc/systemd/system/hdia-php.service
+test -z "$(find "$uploads" -type l -print -quit)"
+test -z "$(find "$uploads" ! -user www-data -print -quit)"
+test -z "$(find "$uploads" ! -group www-data -print -quit)"
+useradd --system --user-group --home-dir "$web" --shell /usr/sbin/nologin hdia
+install -d -m750 /etc/hdia
+install -m640 /root/axeyx-ops/hdia-fpm.conf /etc/hdia/fpm.conf
+install -m644 /root/axeyx-ops/hdia-php.service /etc/systemd/system/
+php-fpm8.4 -t -y /etc/hdia/fpm.conf
+systemctl daemon-reload
+systemctl enable --now hdia-php
+sleep 1
+systemctl is-active --quiet hdia-php
+test -S /run/hdia/php.sock
+rollback(){
+    trap - ERR
+    cp -a hdia.conf "$pool"
+    chgrp www-data "$config"
+    setfacl -b "$config"
+    chown -R www-data:www-data "$uploads"
+    systemctl reload php8.4-fpm
+    cp -a hdia.caddy "$site"
+    systemctl reload caddy
+    systemctl disable --now hdia-php
+}
+trap rollback ERR
+setfacl -m u:hdia:r "$config"
+chown -R hdia:hdia "$uploads"
+python3 - "$site" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+s=p.read_text()
+assert s.count('/run/php/hdia.sock')==1 and s.count('    file_server')==1
+s=s.replace('/run/php/hdia.sock','/run/hdia/php.sock').replace('    file_server','''    file_server
+    log {
+        format filter {
+            wrap json
+            fields {
+                request>headers>Authorization delete
+                request>headers>Cookie delete
+                resp_headers>Set-Cookie delete
+                request>uri regexp "[?].*$" ""
+                request>headers>Referer delete
+            }
+        }
+    }''')
+p.write_text(s)
+PY
+runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile >validate-hdia.log 2>&1
+systemctl reload caddy
+check_home() {
+    curl -fsS --max-time 12 --resolve hdia.axeyx.com:443:127.0.0.1 https://hdia.axeyx.com/ > homepage.html
+    grep -q '<title>HDIA' homepage.html
+    grep -q 'wp-content/themes/' homepage.html
+    pgrep -u hdia -x php-fpm8.4 >/dev/null
+}
+check_home
+chgrp hdia "$config"
+setfacl -b "$config"
+chmod 640 "$config"
+if runuser -u caddy -- test -r "$config" || runuser -u www-data -- test -r "$config"; then false; fi
+runuser -u hdia -- test -r "$config"
+runuser -u hdia -- test -w "$uploads"
+mv "$pool" /root/axeyx-before-isolation/previous-hdia.pool
+php-fpm8.4 -t
+systemctl reload php8.4-fpm
+check_home
+bash /root/move-initial/sites-check
+move-check
+trap - ERR

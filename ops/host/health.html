@@ -1,0 +1,79 @@
+    <section class="panel" id="hostHealth" hidden>
+      <div class="panel-head"><div><p class="eyebrow">Live · Raspberry Pi</p><h2>Server health</h2></div><span class="pill neutral" id="hostTime"></span></div>
+      <div class="panel-body">
+        <div class="notice" role="alert" hidden></div>
+        <div class="health-list" id="hostFacts"></div>
+        <details style="margin-top:16px"><summary style="cursor:pointer" id="hostCount">Services</summary>
+          <div class="health-list" id="hostUnits" style="margin-top:12px"></div>
+        </details>
+      </div>
+    </section>
+    <script>
+    (() => {
+      const byId = id => document.getElementById(id)
+      const panel = byId('hostHealth')
+      const alert = panel.querySelector('[role=alert]')
+      const facts = byId('hostFacts')
+      const units = byId('hostUnits')
+      let busy = false, denied = false
+      function row(parent, name, value, style='healthy') {
+        const item = document.createElement('div')
+        item.className = 'health-row'
+        const text = document.createElement('span')
+        text.textContent = name
+        const badge = document.createElement('span')
+        badge.className = 'pill ' + style
+        badge.textContent = value
+        item.append(text, badge)
+        parent.append(item)
+      }
+      async function refresh() {
+        if (document.hidden || denied || busy) return
+        busy = true
+        try {
+          const response = await fetch('/server-health.json',{cache:'no-store',signal:AbortSignal.timeout(10000)})
+          if ([401,403].includes(response.status)) {
+            denied = true
+            panel.hidden = true
+            return
+          }
+          if (!response.ok) throw Error()
+          const data = await response.json()
+          const age = Date.parse(response.headers.get('Date'))/1000 - data.checked
+          if (!Number.isFinite(age) || age > 180 || age < -30) throw Error()
+          const services = Object.entries(data.services)
+          const failed = services.filter(([,state]) => state !== 'active')
+          const old = !data.backup || data.checked-data.backup > 26*3600
+          const issues = []
+          if (data.warning) issues.push(data.warning)
+          if (failed.length) issues.push('Check services: ' + failed.map(([name]) => name).join(', ') + '.')
+          if (old) issues.push('Move Together backup missing or overdue.')
+          alert.textContent = issues.join(' ')
+          alert.hidden = !issues.length
+          byId('hostTime').textContent = new Date(data.checked*1000).toLocaleTimeString()
+          facts.replaceChildren()
+          units.replaceChildren()
+          row(facts,'CrowdSec firewall',data.warning?'Check blocking':'Sync current',data.warning?'error':'healthy')
+          row(facts,'Move Together backup',data.backup?new Date(data.backup*1000).toLocaleString():'Missing',old?'error':'healthy')
+          row(facts,'System updates',data.updates==null?'Unknown':data.updates+' available',data.updates===0?'healthy':'warn')
+          row(facts,'Reboot',data.reboot?'Required':'Not required',data.reboot?'warn':'healthy')
+          byId('hostCount').textContent = (services.length-failed.length)+' of '+services.length+' services active'
+          for (const [name,state] of services) row(units,name,state,state==='active'?'healthy':'error')
+        } catch {
+          alert.hidden = false
+          alert.textContent = 'Live status unavailable. Verify CrowdSec and backups on the server.'
+          facts.replaceChildren()
+          units.replaceChildren()
+          byId('hostCount').textContent = 'Services unavailable'
+          byId('hostTime').textContent = 'Check required'
+        } finally {
+          busy = false
+        }
+        panel.hidden = false
+      }
+      byId('refreshButton').addEventListener('click', refresh)
+      document.addEventListener('visibilitychange', refresh)
+      setInterval(refresh,60000)
+      refresh()
+    })()
+    </script>

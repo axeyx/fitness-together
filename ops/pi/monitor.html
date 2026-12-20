@@ -1,0 +1,43 @@
+    <section class="panel" id="moveQueue" hidden style="margin-bottom:1rem">
+      <div class="panel-head"><div><p class="eyebrow">Move Together · Live</p><h2>Unresolved reports</h2></div></div>
+      <p role="status"></p>
+      <ul style="padding-left:1.25rem;line-height:1.8"></ul>
+    </section>
+    <script>
+      (() => {
+        const panel = document.getElementById('moveQueue')
+        const status = panel.querySelector('p[role]')
+        const list = panel.querySelector('ul')
+        let denied = false
+        async function refresh() {
+          if (document.hidden || denied) return
+          try {
+            const response = await fetch('/move-queue.json', {cache:'no-store',signal:AbortSignal.timeout(10000)})
+            if ([401,403].includes(response.status)) {
+              denied = true
+              panel.hidden = true
+              list.replaceChildren()
+              return
+            }
+            if (!response.ok) throw Error()
+            const modified = Date.parse(response.headers.get('Last-Modified'))
+            if (!modified || Date.parse(response.headers.get('Date')) - modified > 180000) throw Error()
+            const items = await response.json()
+            list.replaceChildren(...items.map(row => {
+              const li = document.createElement('li')
+              li.textContent = '#' + row.id + ' · ' + row.time + ' · ' + row.type + ' · ' + row.reason.replaceAll('_',' ')
+              return li
+            }))
+            status.textContent = (items.length ? items.length + ' pending' : 'No pending reports') + ' · Updated ' + new Date(modified).toLocaleTimeString()
+          } catch {
+            list.replaceChildren()
+            status.textContent = 'Reports unavailable. Check the server queue.'
+          }
+          panel.hidden = false
+        }
+        document.getElementById('refreshButton').addEventListener('click', refresh)
+        document.addEventListener('visibilitychange', refresh)
+        setInterval(refresh, 60000)
+        refresh()
+      })()
+    </script>

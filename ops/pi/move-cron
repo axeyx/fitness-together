@@ -1,0 +1,5 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/bin
+* * * * * root /usr/local/sbin/move-monitor || logger -p daemon.err -t movetogether 'Queue refresh failed'
+* * * * * movetogether cd /srv/movetogether/current && php8.4 artisan schedule:run --quiet || logger -p daemon.err -t movetogether 'Scheduler failed'
+17 3 * * * root /usr/local/sbin/move-backup || logger -p daemon.err -t movetogether 'Backup failed'

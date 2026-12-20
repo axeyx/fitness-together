@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+for pair in expenses:302 hdia:200 luxembourg:200 monitoring:401 mtg:401 retro:401 words:200 www:200; do
+    host=${pair%:*}.axeyx.com
+    code=$(curl -sS --max-time 10 --resolve "$host:443:127.0.0.1" "https://$host/" -o /dev/null -w '%{http_code}')
+    echo "$host $code"
+    [[ $code == "${pair#*:}" ]]
+done
+[[ $(curl -sS --max-time 8 --resolve monitoring.axeyx.com:443:127.0.0.1 https://monitoring.axeyx.com/move-queue.json -o /dev/null -w '%{http_code}') == 401 ]]
+systemctl is-active --quiet crowdsec
+systemctl is-active --quiet crowdsec-firewall-bouncer
+/usr/local/sbin/server-monitor --check-firewall

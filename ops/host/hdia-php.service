@@ -1,0 +1,23 @@
+[Unit]
+Description=HDIA WordPress PHP-FPM
+After=mariadb.service
+Wants=mariadb.service
+
+[Service]
+RuntimeDirectory=hdia
+ExecStart=/usr/sbin/php-fpm8.4 -F -y /etc/hdia/fpm.conf
+Restart=on-failure
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+ReadWritePaths=/var/www/hdia.axeyx.com/wp-content/uploads
+InaccessiblePaths=/srv /etc/movetogether /var/www/monitoring.axeyx.com /var/lib/move-monitor
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

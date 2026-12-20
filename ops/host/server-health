@@ -1,0 +1,68 @@
+#!/usr/bin/python3
+"""Publish current service states for the authenticated operator, independently of cron."""
+from datetime import datetime
+import grp
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+SERVICES = ("caddy", "crowdsec", "crowdsec-firewall-bouncer", "ssh", "mariadb",
+            "php8.4-fpm", "hdia-php", "proxymed-php", "proxymed-mysql", "movetogether", "cron")
+OUT = Path("/var/lib/move-monitor")
+
+
+def run(*args):
+    try:
+        p = subprocess.run(args, text=True, capture_output=True, timeout=10,
+                           env={"PATH": "/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"})
+        if not p.returncode:
+            return p.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def bouncer_status(states):
+    if not Path("/etc/crowdsec/firewall-ready").exists():
+        return "Firewall recovery marker missing. CrowdSec blocking may be disabled."
+    if states["crowdsec-firewall-bouncer"] != "active":
+        return "CrowdSec firewall bouncer is not running. Blocking may be disabled."
+    if run("systemctl", "is-enabled", "crowdsec-firewall-bouncer") != "enabled":
+        return "CrowdSec firewall bouncer is not enabled at startup."
+    if states["crowdsec"] != "active":
+        return "CrowdSec is not running. Decisions may be out of date."
+    try:
+        rows = json.loads(run("cscli", "bouncers", "list", "-o", "json", "--color", "no"))
+        for row in rows:
+            if row.get("revoked") or "firewall" not in row["name"]:
+                continue
+            stamp = datetime.fromisoformat(row["last_pull"].replace("Z", "+00:00"))
+            if stamp.tzinfo and -30 <= time.time()-stamp.timestamp() <= 120:
+                return None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return "No recent CrowdSec firewall sync could be confirmed."
+
+
+def snapshot():
+    states = {name: run("systemctl", "is-active", name) or "not active" for name in SERVICES}
+    backup = max((p.stat().st_mtime for p in Path("/var/backups/movetogether").glob("db-*.cms")
+                  if p.is_file() and p.stat().st_size), default=None)
+    updates = run("apt", "list", "--upgradable")
+    return dict(checked=int(time.time()), services=states, warning=bouncer_status(states),
+                reboot=Path("/run/reboot-required").exists(),
+                updates=None if updates is None else sum("upgradable from:" in s for s in updates.splitlines()),
+                backup=backup)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    payload = snapshot()
+    with tempfile.NamedTemporaryFile(mode="w", dir=OUT, delete=False) as out:
+        json.dump(payload, out)
+        os.fchown(out.fileno(), 0, grp.getgrnam("caddy").gr_gid)
+        os.fchmod(out.fileno(), 0o640)
+    os.replace(out.name, OUT / "health.json")
